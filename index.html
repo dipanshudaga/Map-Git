@@ -787,10 +787,24 @@ $('side').addEventListener('click', e => {
   const k = t.closest('[data-key]'); if (k) focusKey(k.dataset.key, true);
 });
 function deselect() { selKey = null; $('side').classList.remove('open'); document.body.classList.remove('side'); document.querySelectorAll('.sel').forEach(n => n.classList.remove('sel')); }
+// Landing on something: glide to it and zoom in just enough that about five rows of commits are readable. Never zoom out of what you chose.
+let vTween = 0;
+const flyTo = (x, y, k) => {
+  const id = ++vTween, x0 = view.x, y0 = view.y, k0 = view.k, t0 = performance.now(), dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380;
+  const step = t => { if (id !== vTween) return; const p = dur ? Math.min(1, (t - t0) / dur) : 1, e = 1 - Math.pow(1 - p, 3);
+    view.x = x0 + (x - x0) * e; view.y = y0 + (y - y0) * e; view.k = k0 + (k - k0) * e; applyView(); if (p < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+};
+function landOn(key) {
+  const it = L.items[key]; if (!it) return; const r = rectOf(it);
+  const W = vp.clientWidth - ($('side').classList.contains('open') ? 420 : 0), H = vp.clientHeight - 140;
+  const want = Math.min(1, Math.max(.6, H / (5 * ROWY))), k = view.k < want ? want : Math.min(view.k, 1.4);
+  // a card sits in the middle of the screen; a branch title or pull request sits near the top, so the commits under it show
+  flyTo(W / 2 - (r.x + r.w / 2) * k, it.kind === 'card' ? vp.clientHeight / 2 - (r.y + r.h / 2) * k : 120 - r.y * k, k);
+}
 function focusKey(key, select) {
   const it = L.items[key]; if (!it) return; if (select) inspect(key);
-  const r = rectOf(it), W = vp.clientWidth - (select ? 420 : 0);
-  view.x = W / 2 - (r.x + r.w / 2) * view.k; view.y = vp.clientHeight / 2 - (r.y + r.h / 2) * view.k; applyView();
+  landOn(key);
 }
 
 // ---------- expand / filters ----------
@@ -857,7 +871,7 @@ const fit = () => {
   view.x = 100 + (W - (b.x1 - b.x0) * view.k) / 2 - b.x0 * view.k; view.y = 110 + (H - (b.y1 - b.y0) * view.k) / 2 - b.y0 * view.k; applyView();
 };
 const goNewest = () => { const b = bounds(); view.k = Math.max(.8, Math.min(1, (vp.clientWidth - 150) / (b.x1 - b.x0))); view.x = 96 - b.x0 * view.k; view.y = 136 - b.y0 * view.k; applyView(); };
-const zoomAt = (cx, cy, k) => { k = Math.min(2.5, Math.max(.08, k)); view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; applyView(); };
+const zoomAt = (cx, cy, k) => { vTween++; k = Math.min(2.5, Math.max(.08, k)); view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; applyView(); };
 $('tFit').onclick = fit;
 $('tTidy').onclick = () => { draw(true, null, () => { offs = {}; laneOrder = []; store.set(offKey(), {}); store.set(ordKey(), []); }); toast('All items are in their original positions'); };
 $('tHelp').onclick = () => { closePops(); const open = !$('help').classList.contains('open'); if (open) { deselect(); hideTip(); } $('help').classList.toggle('open', open); };
@@ -882,7 +896,7 @@ vp.addEventListener('pointerdown', e => {
   const t = e.target.closest('.card,.pr,.head');
   if (e.button !== 0) return;
   closePops(); $('help').classList.remove('open');
-  if (!t) { if (e.target.closest('.more')) return; pan = { x: e.clientX - view.x, y: e.clientY - view.y, sx: e.clientX, sy: e.clientY }; return; }
+  if (!t) { if (e.target.closest('.more')) return; vTween++; pan = { x: e.clientX - view.x, y: e.clientY - view.y, sx: e.clientX, sy: e.clientY }; return; }
   const key = t.dataset.key, it = L.items[key], isBranch = it.kind === 'head' || it.kind === 'pr', offKeyName = isBranch ? 'L:' + it.ln.name : key;
   drag = { key, it, el: t, name: offKeyName, sx: e.clientX, sy: e.clientY, o: [...off(offKeyName)], moved: false, isBranch };
   e.preventDefault();
@@ -902,7 +916,7 @@ window.addEventListener('pointerup', e => {
   if (drag) {
     const d = drag; drag = null; d.el.classList.remove('dragging');
     if (d.moved) store.set(offKey(), offs);
-    else if (d.it.kind !== 'more') inspect(d.key);
+    else if (d.it.kind !== 'more') { inspect(d.key); landOn(d.key); }
   }
 });
 
